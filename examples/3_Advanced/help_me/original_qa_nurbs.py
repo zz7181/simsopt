@@ -97,6 +97,13 @@ def assemble_mapped_qa(geometry, shape, spans=None, n_observation=32,
     scales = np.stack([physical_basis_scales(geometry, box,
                                              order=quadrature_order)
                        for box in bounds])
+    # Weight each cell's coefficients by sqrt(V/<V>) so that the Tikhonov,
+    # relax-and-split and group-L0 terms all measure int |J|^2 dV, which is
+    # independent of the (strongly non-uniform) knot-span sizes. On a
+    # uniform voxel grid this is a constant factor, i.e. the original method.
+    # scales[:, 3] = V^(2/3)/8, so V = (8 scales[:, 3])^(3/2).
+    volumes = (8. * scales[:, 3]) ** 1.5
+    scales = scales / np.sqrt(volumes / volumes.mean())[:, None]
     sources, weighted_ma_basis, items = _sources(
         geometry, shape, order=quadrature_order, spans=spans)
     # _sources uses 1e6 for MA coefficients. The original solver's five
@@ -129,11 +136,17 @@ def assemble_mapped_qa(geometry, shape, spans=None, n_observation=32,
 
 
 def run_original_solver(view, output_dir, dense_max_iter=5000,
-                        sparse_max_iter=100, rs_max_iter=100,
-                        thresholds=None):
-    """Run the exact two-call QA schedule through the repository solver."""
+                        sparse_max_iter=20, rs_max_iter=20,
+                        thresholds=None, nu=1e4):
+    """Run the two-call QA schedule through the repository solver.
+
+    ``nu`` weights the relax-and-split coupling ||alpha - w||^2 / nu. At the
+    original voxel value nu=100 the coupling dominates the B.n and target
+    current terms on this shell, so alpha follows the hard-thresholded w and
+    the poloidal current loops are cut instead of rerouted.
+    """
     if thresholds is None:
-        thresholds = np.linspace(1e4, 1e6, 5)
+        thresholds = np.linspace(1e4, 2e6, 10)
     thresholds = np.asarray(thresholds, float).reshape(-1)
     if (len(thresholds) == 0 or np.any(thresholds <= 0)
             or np.any(np.diff(thresholds) < 0)):
@@ -150,7 +163,7 @@ def run_original_solver(view, output_dir, dense_max_iter=5000,
     baseline = dense['alpha_opt'].copy()
     relax_and_split_minres(
         view, OUT_DIR=str(sparse_dir) + '/', kappa=1e-3, sigma=1.,
-        alpha0=baseline, nu=100., l0_thresholds=thresholds,
+        alpha0=baseline, nu=nu, l0_thresholds=thresholds,
         max_iter=sparse_max_iter, rs_max_iter=rs_max_iter,
         precondition=True)
     alpha = np.asarray(view.alphas).copy()
@@ -161,7 +174,7 @@ def run_original_solver(view, output_dir, dense_max_iter=5000,
         'objective': 'original voxel QA',
         'solver': 'original preconditioned MINRES relax_and_split_minres',
         'loop_quadrature': getattr(view, 'loop_quadrature', None),
-        'kappa': 1e-3, 'sigma': 1., 'nu_sparse': 100.,
+        'kappa': 1e-3, 'sigma': 1., 'nu_sparse': nu,
         'thresholds_A_m2': thresholds.tolist(),
         'dense_max_iter': dense_max_iter,
         'sparse_max_iter': sparse_max_iter,
@@ -239,10 +252,11 @@ def main():
     parser.add_argument('--quadrature-order', type=int, default=3)
     parser.add_argument('--loop-points', type=int, default=DEFAULT_LOOP_POINTS)
     parser.add_argument('--dense-max-iter', type=int, default=5000)
-    parser.add_argument('--sparse-max-iter', type=int, default=100)
-    parser.add_argument('--rs-max-iter', type=int, default=100)
+    parser.add_argument('--sparse-max-iter', type=int, default=20)
+    parser.add_argument('--rs-max-iter', type=int, default=20)
+    parser.add_argument('--nu', type=float, default=1e4)
     parser.add_argument('--thresholds', type=float, nargs='+',
-                        default=np.linspace(1e4, 1e6, 5).tolist())
+                        default=np.linspace(1e4, 2e6, 10).tolist())
     parser.add_argument('--output', type=Path,
                         default=Path(__file__).with_name('original_qa_nurbs_results.json'))
     args = parser.parse_args()
@@ -261,7 +275,8 @@ def main():
         view, args.output.parent / 'original_qa_minres_logs',
         dense_max_iter=args.dense_max_iter,
         sparse_max_iter=args.sparse_max_iter,
-        rs_max_iter=args.rs_max_iter, thresholds=args.thresholds)
+        rs_max_iter=args.rs_max_iter, thresholds=args.thresholds,
+        nu=args.nu)
     validation = _surface(args.n_validation)
     Bcheck = _response(validation.gamma().reshape(-1, 3),
                        validation.unitnormal().reshape(-1, 3),
