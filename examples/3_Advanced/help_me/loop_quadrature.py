@@ -25,8 +25,8 @@ def periodic_target_loop(surface, points=DEFAULT_LOOP_POINTS):
     period. gamma' already includes the curve metric and full-period factor.
     """
     from simsopt.geo import CurveRZFourier
-    from simsopt.util.permanent_magnet_helper_functions import make_curve_at_theta0
-    
+    from simsopt.util import make_curve_at_theta0
+
     count = _point_count(points)
     template = make_curve_at_theta0(surface, count)
     loop = CurveRZFourier(np.arange(count, dtype=float)/count,

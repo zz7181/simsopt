@@ -288,5 +288,6 @@ def main():
     np.savez_compressed(args.output.with_suffix('.npz'), **arrays)
     print(json.dumps(report, indent=2), flush=True)
 
+
 if __name__ == '__main__':
     main()

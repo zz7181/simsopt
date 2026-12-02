@@ -11,7 +11,6 @@ from functools import lru_cache
 import json
 from pathlib import Path
 import struct
-import sys
 
 import numpy as np
 from scipy import linalg
@@ -23,8 +22,7 @@ from loop_quadrature import (DEFAULT_LOOP_POINTS, loop_quadrature_metadata,
 
 HERE = Path(__file__).resolve().parent
 EXAMPLES = HERE.parent
-NURBS_RESEARCH = EXAMPLES / 'de_rham_NURBS+relax_split_method'
-QA_INPUT = (EXAMPLES / '../../tests/test_files/input.LandremanPaul2021_QA').resolve()
+QA_INPUT = HERE / "inputs" / "input.LandremanPaul2021_QA"
 MU0 = 4 * np.pi * 1e-7
 REFERENCE_FACE_FLUX = np.array([
     [-4, 0, 0, 4, 4], [4, 0, 0, 4, 4],
@@ -67,7 +65,7 @@ class NurbsMap:
                              for k, n, p in zip(self.knots, self.shape, self.degrees))
         _, _, determinant = self._evaluate_raw(np.array([[.37, .43, .51]]))
         self.flip_u = bool(determinant[0] < 0)
-    
+
     def _evaluate_raw(self, points):
         values = [s(points[:, axis]) for axis, s in enumerate(self.splines)]
         derivatives = [s(points[:, axis], nu=1) for axis, s in enumerate(self.splines)]
@@ -84,7 +82,7 @@ class NurbsMap:
                             / homogeneous[:, 3, None])
         jacobian = np.stack(tangents, axis=2)
         return position, jacobian, np.linalg.det(jacobian)
-    
+
     def evaluate(self, parameters: np.ndarray):
         points = np.asarray(parameters, dtype=float).copy()
         if points.ndim != 2 or points.shape[1] != 3:
@@ -167,7 +165,6 @@ def face_flux(geometry, bounds, face, coefficients, order=4):
 @lru_cache(maxsize=1)
 def load_qa_geometry():
     """Load the existing, orientation-checked QA NURBS shell."""
-    sys.path.insert(0, str(NURBS_RESEARCH))
     from de_rham_nurbs_physical import CaseConfig
     from de_rham_nurbs_physical.runtime import configure_case
     configure_case(CaseConfig(plasma_file=QA_INPUT, kappa=1.))
