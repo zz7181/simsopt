@@ -3,3 +3,4 @@ original_qa_minres_logs/
 original_qa_nurbs_results.*
 qa_iga_original_solver_samples.vtu
 run_log.txt
+multi_case_output/
